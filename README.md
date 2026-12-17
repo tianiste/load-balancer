@@ -1,64 +1,54 @@
-# Simple Go Load Balancer implementation in Go
+# load-balancer
 
-## Features
+An HTTP load balancer in Go using only the standard library. It spreads requests across backends with round-robin, skips backends that are down, and retries failed requests on another backend.
 
-- Round-robin load balancing
-- Skips unhealthy backends automatically
-- Active health checks (on request failure)
+## How it works
 
-## Architecture Overview
+- **Reverse proxy.** Each backend gets its own `httputil.ReverseProxy`.
+- **Round-robin with an atomic counter.** `sync/atomic` picks the next index without a global lock; backends marked down are skipped.
+- **Per-backend state.** Each backend's up/down flag is guarded by a `sync.RWMutex`, so many requests can read it while the health checker writes it.
+- **Active health checks.** Every 20 seconds a goroutine opens a TCP connection to each backend (2 s timeout) and marks it up or down.
+- **Passive health checks and retries.** When a proxied request fails, the proxy's `ErrorHandler` retries the same backend up to 3 times (10 ms apart), then marks it down and sends the request to the next backend. Retry and attempt counts travel in the request `context`. Once more than 3 attempts have failed, the client gets `503 Service Unavailable`.
 
-- **Reverse Proxy**  
-  Uses `net/http/httputil.ReverseProxy` to forward requests to backend servers.
+## Run
 
-- **Server Pool**  
-  Maintains a list of backends and selects the next healthy one using atomic round-robin indexing.
+Requires Go 1.25+.
 
-- **Health Checks**
-  - *Active*: Marks backend as down after repeated request failures
-  - *Passive*: Periodically checks backend reachability using TCP connections
+Start two or more backends. Any HTTP server works, for example:
 
-
-## Running the Load Balancer
-
-### 1. Start some backend servers
-
-Example:
-```bash
-go run backend.go -port 8080
-go run backend.go -port 8081
+```sh
+python3 -m http.server 8080
+python3 -m http.server 8081
 ```
 
-### 2. Run the load balancer
+Start the load balancer:
 
-```bash
-go run main.go -port 3030 -backends "http://localhost:8080,http://localhost:8081"
+```sh
+go run ./cmd -port 3030 -backends "http://localhost:8080,http://localhost:8081"
 ```
 
-### 3. Send requests
+Send requests:
 
-```bash
-curl http://localhost:3030
+```sh
+curl -i http://localhost:3030/
 ```
 
-Requests will be distributed across healthy backends.
+Requests alternate between the backends. Stop one backend and requests keep succeeding on the other; stop both and you get `503`.
 
-## Configuration Flags
+## Flags
 
-| `-port` | Load balancer listen port | `3030` |
+| Flag | Description | Default |
+| --- | --- | --- |
+| `-port` | Port the load balancer listens on | `3030` |
 | `-backends` | Comma-separated backend URLs | `http://localhost:8080,http://localhost:8081` |
 
-## Failure Handling
+## Possible improvements
 
-- Each request retries a backend up to 3 times
-- After retries fail, backend is marked down
-- Request is retried with another backend 
-- If all backends fail, 503 Service Unavailable is returned
+- Weighted round-robin or least-connections
+- Bringing a backend back up as soon as it recovers, not only on the next health-check tick
+- Config file instead of flags
+- HTTPS
 
-## Possible Improvements
+## Credits
 
-- Weighted round-robin or least-connections strategy
-- Config file (YAML / JSON)
-- HTTPS support
-
-### I created the load balancer with the assistance of this website [Here](https://kasvith.me/posts/lets-create-a-simple-lb-go/)
+Built by following [Let's create a simple load balancer with Go](https://kasvith.me/posts/lets-create-a-simple-lb-go/).
