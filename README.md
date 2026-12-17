@@ -49,4 +49,4 @@ Stop one of the backends and keep sending requests: they keep working, and the l
 
 ## Credits
 
-Started from Kasvith's post ["Let's create a simple load balancer with Go"](https://kasvith.me/posts/lets-create-a-simple-lb-go/), then reworked and extended.
+Built by following Kasvith's post ["Let's create a simple load balancer with Go"](https://kasvith.me/posts/lets-create-a-simple-lb-go/).
